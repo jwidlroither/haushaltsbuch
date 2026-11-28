@@ -31,6 +31,77 @@ export async function adjustDebtRemaining(userId: string, debtId: string, delta:
   }
 }
 
+const SOURCE_TABLE: Record<SourceType, string> = {
+  fixed: 'fixed_costs', debt: 'debts', subscription: 'subscriptions',
+};
+
+/** Name der Fixkosten-/Rückzahlungs-/Abo-Quelle, für die Beschreibung der
+ *  verknüpften Transaktion. */
+export async function getSourceName(sourceType: SourceType, sourceId: string): Promise<string> {
+  const rows = await query<{ name: string }>(
+    `SELECT name FROM ${SOURCE_TABLE[sourceType]} WHERE id=$1`, [sourceId]
+  );
+  return rows[0]?.name ?? 'Unbenannt';
+}
+
+/**
+ * Legt eine mit einem period_item verknüpfte Ausgaben-Transaktion an oder
+ * aktualisiert ihren Betrag – so tauchen bezahlte Fixkosten/Rückzahlungen/Abos
+ * auch in Transaktionen, Export und Verlauf-Statistiken auf. Die "Ausgaben"-
+ * Summe der Übersicht schließt verknüpfte Transaktionen explizit aus (siehe
+ * periodsController), damit nichts doppelt gezählt wird.
+ */
+export async function syncLinkedTransaction(
+  userId: string, periodItemId: string, name: string, amount: number, existingTransactionId: string | null
+): Promise<void> {
+  if (existingTransactionId) {
+    await query(
+      'UPDATE transactions SET amount=$2, description=$3 WHERE id=$1 AND user_id=$4',
+      [existingTransactionId, amount, name, userId]
+    );
+    return;
+  }
+  const rows = await query<{ id: string }>(
+    `INSERT INTO transactions (user_id, type, amount, description, date, status)
+     VALUES ($1,'expense',$2,$3,CURRENT_DATE,'bezahlt') RETURNING id`,
+    [userId, amount, name]
+  );
+  await query('UPDATE period_items SET transaction_id=$2 WHERE id=$1', [periodItemId, rows[0].id]);
+}
+
+/** Entfernt die mit einem period_item verknüpfte Transaktion wieder (z.B. beim
+ *  Rückgängigmachen eines Abhakens). */
+export async function removeLinkedTransaction(userId: string, transactionId: string | null): Promise<void> {
+  if (!transactionId) return;
+  await query('DELETE FROM transactions WHERE id=$1 AND user_id=$2', [transactionId, userId]);
+}
+
+/**
+ * Wird eine verknüpfte Transaktion direkt über die Transaktionen-Seite (oder die
+ * "Danger Zone"-Monatslöschung) gelöscht, darf das zugehörige period_item nicht
+ * fälschlich "bezahlt" stehen bleiben: Restbetrag einer Rückzahlung wird
+ * zurückgebucht, der Posten auf unbezahlt zurückgesetzt. Muss VOR dem
+ * eigentlichen DELETE der Transaktion(en) aufgerufen werden.
+ */
+export async function unlinkPeriodItemsForTransactions(userId: string, transactionIds: string[]): Promise<void> {
+  if (!transactionIds.length) return;
+  const items = await query<{ id: string; source_type: SourceType; source_id: string; paid_amount: string | null; planned_amount: string }>(
+    `SELECT id, source_type, source_id, paid_amount, planned_amount FROM period_items
+     WHERE user_id=$1 AND transaction_id = ANY($2::uuid[])`,
+    [userId, transactionIds]
+  );
+  for (const item of items) {
+    if (item.source_type === 'debt') {
+      const effectivePaid = parseFloat(item.paid_amount ?? item.planned_amount);
+      await adjustDebtRemaining(userId, item.source_id, -effectivePaid);
+    }
+    await query(
+      `UPDATE period_items SET paid=FALSE, paid_amount=NULL, paid_at=NULL, transaction_id=NULL WHERE id=$1`,
+      [item.id]
+    );
+  }
+}
+
 /**
  * Trägt einen gezahlten Betrag für eine Fixkosten-/Rückzahlungs-Quelle in den
  * aktuellen Zeitraum ein (addiert auf einen eventuell schon vorhandenen Eintrag,
@@ -46,24 +117,32 @@ export async function addPeriodPayment(
   defaultPlannedAmount: number,
   period: Period
 ): Promise<void> {
-  const existing = await query<{ id: string; planned_amount: string; paid_amount: string | null }>(
-    `SELECT id, planned_amount, paid_amount FROM period_items
+  const existing = await query<{ id: string; planned_amount: string; paid_amount: string | null; transaction_id: string | null }>(
+    `SELECT id, planned_amount, paid_amount, transaction_id FROM period_items
      WHERE user_id=$1 AND period_start=$2 AND source_type=$3 AND source_id=$4`,
     [userId, period.start, sourceType, sourceId]
   );
+  const name = await getSourceName(sourceType, sourceId);
+  let periodItemId: string;
+  let newPaidAmount: number;
   if (existing.length) {
-    const newPaidAmount = (existing[0].paid_amount !== null ? parseFloat(existing[0].paid_amount) : 0) + amount;
+    newPaidAmount = (existing[0].paid_amount !== null ? parseFloat(existing[0].paid_amount) : 0) + amount;
     const newPlanned = Math.max(parseFloat(existing[0].planned_amount), newPaidAmount);
     await query(
       `UPDATE period_items SET paid=TRUE, paid_at=NOW(), paid_amount=$2, planned_amount=$3 WHERE id=$1`,
       [existing[0].id, newPaidAmount, newPlanned]
     );
+    periodItemId = existing[0].id;
+    await syncLinkedTransaction(userId, periodItemId, name, newPaidAmount, existing[0].transaction_id);
   } else {
-    await query(
+    newPaidAmount = amount;
+    const rows = await query<{ id: string }>(
       `INSERT INTO period_items (user_id, period_start, source_type, source_id, planned_amount, paid, paid_at, paid_amount)
-       VALUES ($1,$2,$3,$4,$5,TRUE,NOW(),$6)`,
+       VALUES ($1,$2,$3,$4,$5,TRUE,NOW(),$6) RETURNING id`,
       [userId, period.start, sourceType, sourceId, Math.max(defaultPlannedAmount, amount), amount]
     );
+    periodItemId = rows[0].id;
+    await syncLinkedTransaction(userId, periodItemId, name, newPaidAmount, null);
   }
 }
 

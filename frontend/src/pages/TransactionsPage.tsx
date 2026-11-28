@@ -72,7 +72,11 @@ export default function TransactionsPage() {
   useEffect(() => { setOffset(0); }, [month, year, typeFilter, statusFilter, catFilter]);
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Transaktion wirklich löschen?')) return;
+    const t = transactions.find(tx => tx.id === id);
+    const message = t?.linked_source_type
+      ? 'Diese Transaktion stammt aus einem abgehakten Fixkosten-/Rückzahlungs-/Abo-Posten – beim Löschen wird der Posten dort wieder auf unbezahlt zurückgesetzt. Trotzdem löschen?'
+      : 'Transaktion wirklich löschen?';
+    if (!confirm(message)) return;
     try { await transactionsApi.delete(id); toast.success('Gelöscht.'); load(); }
     catch { toast.error('Löschen fehlgeschlagen.'); }
   };

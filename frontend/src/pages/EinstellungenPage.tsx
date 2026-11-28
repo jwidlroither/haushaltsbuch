@@ -293,6 +293,8 @@ function DangerZone() {
           <p className="text-sm font-medium text-[var(--ink)] mb-1">Alle Transaktionen eines Monats löschen</p>
           <p className="text-xs text-[var(--ink-faint)]">
             Diese Aktion ist unwiderruflich und entfernt alle Ein- und Ausgaben des gewählten Monats endgültig.
+            Abgehakte Fixkosten-/Rückzahlungs-/Abo-Posten in diesem Zeitraum werden dabei automatisch auf
+            unbezahlt zurückgesetzt.
           </p>
         </div>
 

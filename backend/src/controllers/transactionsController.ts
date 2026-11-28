@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
+import { unlinkPeriodItemsForTransactions } from '../services/periodItems';
 
 const TransactionSchema = z.object({
   type: z.enum(['income', 'expense']),
@@ -30,8 +31,11 @@ export async function getTransactions(req: Request, res: Response, next: NextFun
     if (status)      { where += ` AND t.status=$${idx++}`;      params.push(status); }
 
     const rows = await query(
-      `SELECT t.*, c.name as category_name, c.icon as category_icon, c.color as category_color
-       FROM transactions t LEFT JOIN categories c ON t.category_id=c.id
+      `SELECT t.*, c.name as category_name, c.icon as category_icon, c.color as category_color,
+              pi.source_type as linked_source_type
+       FROM transactions t
+       LEFT JOIN categories c ON t.category_id=c.id
+       LEFT JOIN period_items pi ON pi.transaction_id=t.id
        ${where}
        ORDER BY t.date DESC, t.created_at DESC
        LIMIT $${idx++} OFFSET $${idx++}`,
@@ -96,6 +100,11 @@ export async function deleteTransaction(req: Request, res: Response, next: NextF
   try {
     const userId = req.user!.userId;
     const { id } = req.params;
+    // Falls diese Transaktion aus einem abgehakten Fixkosten-/Rückzahlungs-/Abo-
+    // Posten stammt: den Posten wieder auf unbezahlt zurücksetzen (und einen
+    // eventuellen Restbetrag-Abzug bei Rückzahlungen rückgängig machen), statt
+    // ihn fälschlich "bezahlt" ohne zugehörige Transaktion stehen zu lassen.
+    await unlinkPeriodItemsForTransactions(userId, [id]);
     const rows = await query(
       'DELETE FROM transactions WHERE id=$1 AND user_id=$2 RETURNING id', [id, userId]
     );
@@ -114,6 +123,12 @@ export async function deleteMonth(req: Request, res: Response, next: NextFunctio
   try {
     const userId = req.user!.userId;
     const { month, year } = DeleteMonthQuerySchema.parse(req.query);
+    const toDelete = await query<{ id: string }>(
+      `SELECT id FROM transactions
+       WHERE user_id=$1 AND EXTRACT(MONTH FROM date)=$2 AND EXTRACT(YEAR FROM date)=$3`,
+      [userId, month, year]
+    );
+    await unlinkPeriodItemsForTransactions(userId, toDelete.map(r => r.id));
     const rows = await query(
       `DELETE FROM transactions
        WHERE user_id=$1 AND EXTRACT(MONTH FROM date)=$2 AND EXTRACT(YEAR FROM date)=$3
