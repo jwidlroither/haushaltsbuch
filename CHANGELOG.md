@@ -8,6 +8,12 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
 ## [1.10.2] – 2026-11 (aktuell)
 
 ### Behoben
+- Migration 016: `period_items.source_type` war `VARCHAR(10)`, aber
+  `'subscription'` hat 12 Zeichen – Migration 012 hatte nur den
+  CHECK-Constraint erweitert, nicht die Spaltenlänge. Dadurch schlug jedes
+  Materialisieren eines Abos in einen Zeitraum fehl ("value too long for
+  type character varying(10)") und riss `/api/periods/current` komplett ab
+  (Übersicht, Fixkosten, Rückzahlungen, Abos luden nicht mehr).
 - `node-postgres` gab NUMERIC/DECIMAL-Spalten (Geldbeträge) standardmäßig als
   String statt als Zahl zurück. Dadurch rechnete z.B. die Monatssumme auf der
   Abos-Seite per String-Konkatenation statt Addition und zeigte am Ende
