@@ -5,7 +5,32 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
 
 ---
 
-## [1.9.0] – 2026-11 (aktuell)
+## [1.10.0] – 2026-11 (aktuell)
+
+### Neu
+- Abgehakte Fixkosten-/Rückzahlungs-/Abo-Posten legen jetzt automatisch eine
+  verknüpfte Transaktion an, damit sie auch in Transaktionen, CSV/PDF-Export
+  und den Verlauf-Statistiken sichtbar sind (vorher nur als `period_items`
+  intern getrackt). Die "Ausgaben"-Summe der Übersicht zählt sie trotzdem
+  nicht doppelt – verknüpfte Transaktionen werden dort explizit ausgeschlossen.
+- Transaktionen-Liste zeigt bei solchen Einträgen ein kleines Herkunfts-Badge
+  (📌 Fixkosten / ↩ Rückzahlung / 🎬 Abo).
+- Löschen einer verknüpften Transaktion (einzeln oder über die "Danger Zone"-
+  Monatslöschung) setzt den zugehörigen Posten automatisch wieder auf
+  unbezahlt zurück und macht einen eventuellen Restbetrag-Abzug bei
+  Rückzahlungen rückgängig, statt eine verwaiste "bezahlt"-Markierung ohne
+  Beleg stehen zu lassen.
+- Migration 014: `period_items.transaction_id`.
+
+### Bekannte Einschränkung
+- Den Betrag einer verknüpften Transaktion direkt in Transaktionen zu
+  bearbeiten, aktualisiert aktuell **nicht** rückwirkend den `paid_amount`
+  des Posten bzw. den Restbetrag einer Rückzahlung – dafür den Betrag auf
+  der Fixkosten-/Rückzahlungen-/Abos-Seite ändern.
+
+---
+
+## [1.9.0] – 2026-11
 
 ### Neu
 - **Übersicht überarbeitet:** Listen weg vom Dashboard – stattdessen kompakte

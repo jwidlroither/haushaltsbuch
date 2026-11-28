@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { resolvePeriod, previousPeriod, type Period } from '../utils/period';
-import { getUserPayday, adjustDebtRemaining, materializeFixedCosts, materializeSubscriptions } from '../services/periodItems';
+import {
+  getUserPayday, adjustDebtRemaining, materializeFixedCosts, materializeSubscriptions,
+  getSourceName, syncLinkedTransaction, removeLinkedTransaction,
+} from '../services/periodItems';
 
 interface PeriodItemRow {
   id: string;
@@ -77,16 +80,22 @@ export async function getCurrentPeriod(req: Request, res: Response, next: NextFu
     const fixedItems = items.filter(i => i.source_type === 'fixed' || i.source_type === 'subscription');
     const debtItems = items.filter(i => i.source_type === 'debt');
 
+    // Verknüpfte Transaktionen (aus bezahlten Fixkosten/Rückzahlungen/Abos) werden
+    // hier ausgeschlossen – die zählen schon in fixedCosts/debts oben, sonst
+    // würden sie in "Ausgaben" UND "Frei verfügbar" doppelt abgezogen. Sie
+    // bleiben in Transaktionen/Export/Verlauf ganz normal sichtbar.
     const expenseRows = await query(
       `SELECT t.*, c.name as category_name, c.icon as category_icon, c.color as category_color
        FROM transactions t LEFT JOIN categories c ON t.category_id=c.id
        WHERE t.user_id=$1 AND t.type='expense' AND t.date BETWEEN $2 AND $3
+         AND NOT EXISTS (SELECT 1 FROM period_items pi WHERE pi.transaction_id = t.id)
        ORDER BY t.date DESC, t.created_at DESC`,
       [userId, period.start, period.end]
     );
     const expenseTotals = await query<{ status: string; total: string }>(
-      `SELECT status, COALESCE(SUM(amount),0) as total FROM transactions
+      `SELECT status, COALESCE(SUM(amount),0) as total FROM transactions t
        WHERE user_id=$1 AND type='expense' AND date BETWEEN $2 AND $3
+         AND NOT EXISTS (SELECT 1 FROM period_items pi WHERE pi.transaction_id = t.id)
        GROUP BY status`,
       [userId, period.start, period.end]
     );
@@ -132,9 +141,9 @@ export async function updatePeriodItem(req: Request, res: Response, next: NextFu
 
     const existingRows = await query<{
       source_type: 'fixed' | 'debt' | 'subscription'; source_id: string;
-      planned_amount: string; paid: boolean; paid_amount: string | null;
+      planned_amount: string; paid: boolean; paid_amount: string | null; transaction_id: string | null;
     }>(
-      'SELECT source_type, source_id, planned_amount, paid, paid_amount FROM period_items WHERE id=$1 AND user_id=$2',
+      'SELECT source_type, source_id, planned_amount, paid, paid_amount, transaction_id FROM period_items WHERE id=$1 AND user_id=$2',
       [id, userId]
     );
     if (!existingRows.length) throw new AppError(404, 'Eintrag nicht gefunden');
@@ -147,11 +156,26 @@ export async function updatePeriodItem(req: Request, res: Response, next: NextFu
     const oldEffectivePaid = existing.paid ? (existing.paid_amount !== null ? parseFloat(existing.paid_amount) : parseFloat(existing.planned_amount)) : 0;
     const newEffectivePaid = newPaid ? (newPaidAmount !== null ? newPaidAmount : newPlanned) : 0;
 
+    // Verknüpfte Transaktion mitführen, damit bezahlte Posten auch in
+    // Transaktionen/Export auftauchen (siehe services/periodItems.ts).
+    let transactionId = existing.transaction_id;
+    if (newPaid) {
+      const name = await getSourceName(existing.source_type, existing.source_id);
+      await syncLinkedTransaction(userId, id, name, newEffectivePaid, transactionId);
+      if (!transactionId) {
+        const linked = await query<{ transaction_id: string | null }>('SELECT transaction_id FROM period_items WHERE id=$1', [id]);
+        transactionId = linked[0]?.transaction_id ?? null;
+      }
+    } else if (transactionId) {
+      await removeLinkedTransaction(userId, transactionId);
+      transactionId = null;
+    }
+
     const rows = await query(
-      `UPDATE period_items SET paid=$2, planned_amount=$3, paid_amount=$4,
+      `UPDATE period_items SET paid=$2, planned_amount=$3, paid_amount=$4, transaction_id=$5,
          paid_at = CASE WHEN $2 THEN COALESCE(paid_at, NOW()) ELSE NULL END
        WHERE id=$1 RETURNING *`,
-      [id, newPaid, newPlanned, newPaidAmount]
+      [id, newPaid, newPlanned, newPaidAmount, transactionId]
     );
 
     if (existing.source_type === 'debt' && newEffectivePaid !== oldEffectivePaid) {
@@ -188,8 +212,9 @@ async function summarizePeriod(userId: string, period: Period): Promise<PeriodSu
   const debtRow = itemTotals.find(r => r.source_type === 'debt');
 
   const expenseTotals = await query<{ status: string; total: string }>(
-    `SELECT status, COALESCE(SUM(amount),0) as total FROM transactions
+    `SELECT status, COALESCE(SUM(amount),0) as total FROM transactions t
      WHERE user_id=$1 AND type='expense' AND date BETWEEN $2 AND $3
+       AND NOT EXISTS (SELECT 1 FROM period_items pi WHERE pi.transaction_id = t.id)
      GROUP BY status`,
     [userId, period.start, period.end]
   );

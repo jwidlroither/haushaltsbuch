@@ -10,6 +10,10 @@ interface Props {
   index?: number;
 }
 
+const LINKED_SOURCE_BADGE: Record<string, string> = {
+  fixed: '📌 Fixkosten', debt: '↩ Rückzahlung', subscription: '🎬 Abo',
+};
+
 export default function TransactionItem({ transaction: t, onEdit, onDelete, onMarkPaid, index = 0 }: Props) {
   const isPending = t.type === 'expense' && t.status === 'ausstehend';
 
@@ -50,6 +54,12 @@ export default function TransactionItem({ transaction: t, onEdit, onDelete, onMa
           {isPending && (
             <span className="badge bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[10px] shrink-0">
               ausstehend
+            </span>
+          )}
+          {t.linked_source_type && (
+            <span className="badge bg-[var(--surface-overlay)] text-[var(--ink-muted)] text-[10px] shrink-0"
+              title="Automatisch aus einem abgehakten Posten entstanden">
+              {LINKED_SOURCE_BADGE[t.linked_source_type]}
             </span>
           )}
         </div>

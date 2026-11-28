@@ -45,6 +45,9 @@ export interface Transaction {
   category_name?: string;
   category_icon?: string;
   category_color?: string;
+  /** Gesetzt, wenn diese Transaktion automatisch aus einem abgehakten
+   *  Fixkosten-/Rückzahlungs-/Abo-Posten entstanden ist (siehe period_items). */
+  linked_source_type?: 'fixed' | 'debt' | 'subscription' | null;
   created_at: string;
   updated_at: string;
 }
