@@ -5,6 +5,16 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
 
 ---
 
+## [1.10.1] – 2026-11 (aktuell)
+
+### Behoben
+- Migration 015: Fixkosten-/Rückzahlungs-/Abo-Posten, die schon **vor** der
+  Transaktions-Verknüpfung (1.10.0) abgehakt waren, bekommen einmalig
+  nachträglich ihre fehlende Transaktion – sonst tauchten nur ab jetzt neu
+  abgehakte Posten in Transaktionen/Export auf, alte blieben unsichtbar.
+
+---
+
 ## [1.10.0] – 2026-11 (aktuell)
 
 ### Neu
