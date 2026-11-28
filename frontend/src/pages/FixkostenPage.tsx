@@ -41,7 +41,8 @@ export default function FixkostenPage() {
   const loadPeriod = useCallback(async () => {
     try {
       const res = await periodsApi.current();
-      setPeriodItems(res.data.fixedCosts.items.filter(i => i.source_type === 'fixed'));
+      // Fixkosten UND Abos (zählen zu den Fixkosten, siehe Abos-Seite für deren Verwaltung).
+      setPeriodItems(res.data.fixedCosts.items);
     } catch { /* Übersicht zeigt den Fehler bereits an – hier nur best-effort */ }
   }, []);
   useEffect(() => { loadPeriod(); }, [loadPeriod]);

@@ -1,16 +1,21 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { periodsApi, periodItemsApi, transactionsApi } from '../services/api';
-import type { PeriodOverview, PeriodItem, Transaction } from '../types';
+import { periodsApi } from '../services/api';
+import type { PeriodOverview, CategorySummary } from '../types';
 import PeriodHero from '../components/period/PeriodHero';
-import PeriodSection from '../components/period/PeriodSection';
-import PeriodItemRow from '../components/period/PeriodItemRow';
-import NestedAbosRow from '../components/period/NestedAbosRow';
-import TransactionItem from '../components/transactions/TransactionItem';
+import PeriodStatTile from '../components/period/PeriodStatTile';
+import CategoryChart from '../components/charts/CategoryChart';
 import Modal from '../components/ui/Modal';
 import TransactionForm from '../components/transactions/TransactionForm';
 import { DashboardSkeleton } from '../components/ui/Skeleton';
+
+/** Fällt ein Fixkosten-/Rückzahlungs-/Abo-Posten in den nächsten `days` Tagen an? */
+function dueSoon(dueDate: string | null, days: number): boolean {
+  if (!dueDate) return false;
+  const diff = Math.round((new Date(`${dueDate}T00:00:00`).getTime() - new Date(new Date().toDateString()).getTime()) / 86_400_000);
+  return diff >= 0 && diff <= days;
+}
 
 export default function UebersichtPage() {
   const { user } = useAuth();
@@ -19,7 +24,6 @@ export default function UebersichtPage() {
   const [overview, setOverview] = useState<PeriodOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState<Transaction | undefined>();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,31 +48,32 @@ export default function UebersichtPage() {
     }
   }, []);
 
-  const handleTogglePaid = async (item: PeriodItem) => {
-    try {
-      await periodItemsApi.update(item.id, { paid: !item.paid });
-      load();
-    } catch { toast.error('Aktion fehlgeschlagen.'); }
-  };
+  // Kompakte Kategorie-Aufteilung der Ausgaben dieses Zeitraums (ersetzt die
+  // vollständige Transaktionsliste – Details/Bearbeiten unter "Transaktionen").
+  const expenseByCategory = useMemo<CategorySummary[]>(() => {
+    if (!overview) return [];
+    const byName = new Map<string, CategorySummary>();
+    for (const t of overview.expenses.items) {
+      const key = t.category_name ?? 'Ohne Kategorie';
+      const existing = byName.get(key);
+      if (existing) existing.total += t.amount;
+      else byName.set(key, {
+        name: key, icon: t.category_icon ?? '📦', color: t.category_color ?? '#94a3b8',
+        type: 'expense', status: 'bezahlt', total: t.amount,
+      });
+    }
+    return [...byName.values()].sort((a, b) => b.total - a.total);
+  }, [overview]);
 
-  const handleChangeAmount = async (item: PeriodItem, amount: number) => {
-    try {
-      await periodItemsApi.update(item.id, { planned_amount: amount });
-      toast.success('Betrag für diesen Zeitraum angepasst.');
-      load();
-    } catch { toast.error('Speichern fehlgeschlagen.'); }
-  };
-
-  const handleDeleteExpense = async (id: string) => {
-    if (!confirm('Ausgabe wirklich löschen?')) return;
-    try { await transactionsApi.delete(id); toast.success('Gelöscht.'); load(); }
-    catch { toast.error('Löschen fehlgeschlagen.'); }
-  };
-
-  const handleMarkExpensePaid = async (id: string) => {
-    try { await transactionsApi.markPaid(id); toast.success('Als bezahlt markiert ✓'); load(); }
-    catch { toast.error('Aktion fehlgeschlagen.'); }
-  };
+  // "Bald fällig" – bewusst nur eine Zahl + der nächste Posten, keine volle Liste.
+  const dueSoonCount = useMemo(() => {
+    if (!overview) return 0;
+    const fixedDue = overview.fixedCosts.items.filter(i => !i.paid && (
+      (i.due_day && dueSoon(nextDueDateForDay(i.due_day), 7)) || dueSoon(i.subscription_next_due_date, 7)
+    ));
+    const debtDue = overview.debts.items.filter(i => !i.paid && i.due_day && dueSoon(nextDueDateForDay(i.due_day), 7));
+    return fixedDue.length + debtDue.length;
+  }, [overview]);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Guten Morgen' : hour < 18 ? 'Guten Tag' : 'Guten Abend';
@@ -85,59 +90,63 @@ export default function UebersichtPage() {
             {user?.name?.split(' ')[0] || 'Willkommen'}
           </h1>
         </div>
-        <button onClick={() => { setEditing(undefined); setShowForm(true); }} className="btn-primary">
+        <button onClick={() => setShowForm(true)} className="btn-primary">
           + Ausgabe
         </button>
       </div>
 
       <PeriodHero overview={overview} />
 
-      <PeriodSection
-        title="Fixkosten" icon="📌"
-        planned={overview.fixedCosts.planned} paid={overview.fixedCosts.paid}
-        isEmpty={overview.fixedCosts.items.length === 0}
-        emptyLabel="Noch keine Fixkosten hinterlegt – unter „Fixkosten” anlegen."
-      >
-        {overview.fixedCosts.items.filter(i => i.source_type === 'fixed').map(item => (
-          <PeriodItemRow key={item.id} item={item} onTogglePaid={handleTogglePaid} onChangeAmount={handleChangeAmount} />
-        ))}
-        <NestedAbosRow
-          items={overview.fixedCosts.items.filter(i => i.source_type === 'subscription')}
-          onTogglePaid={handleTogglePaid} onChangeAmount={handleChangeAmount}
-        />
-      </PeriodSection>
+      {dueSoonCount > 0 && (
+        <div className="card p-4 border-2 border-amber-400/60 bg-amber-50 dark:bg-amber-950/20 animate-on-mount flex items-center gap-3">
+          <span className="text-xl">⏰</span>
+          <p className="text-sm text-[var(--ink)]">
+            <strong>{dueSoonCount}</strong> Posten {dueSoonCount === 1 ? 'ist' : 'sind'} in den nächsten 7 Tagen fällig
+            – Details unter Fixkosten / Rückzahlungen.
+          </p>
+        </div>
+      )}
 
-      <PeriodSection
-        title="Rückzahlungen" icon="↩"
-        planned={overview.debts.planned} paid={overview.debts.paid}
-        isEmpty={overview.debts.items.length === 0}
-        emptyLabel="Noch keine Rückzahlungen hinterlegt – unter „Rückzahlungen” anlegen."
-      >
-        {overview.debts.items.map(item => (
-          <PeriodItemRow key={item.id} item={item} onTogglePaid={handleTogglePaid} onChangeAmount={handleChangeAmount} />
-        ))}
-      </PeriodSection>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <PeriodStatTile to="/fixkosten" icon="📌" title="Fixkosten"
+          planned={overview.fixedCosts.planned} paid={overview.fixedCosts.paid} barColorClass="bg-indigo-500" />
+        <PeriodStatTile to="/rueckzahlungen" icon="↩" title="Rückzahlungen"
+          planned={overview.debts.planned} paid={overview.debts.paid} barColorClass="bg-amber-500" />
+        <PeriodStatTile to="/transactions" icon="🧾" title="Ausgaben"
+          planned={overview.expenses.planned} paid={overview.expenses.paid} barColorClass="bg-rose-500" />
+      </div>
 
-      <PeriodSection
-        title="Schon ausgegeben" icon="🧾"
-        planned={overview.expenses.planned} paid={overview.expenses.paid}
-        isEmpty={overview.expenses.items.length === 0}
-        emptyLabel="Noch keine Ausgaben in diesem Zeitraum."
-      >
-        {overview.expenses.items.map((t, i) => (
-          <TransactionItem key={t.id} transaction={t} index={i}
-            onEdit={tx => { setEditing(tx); setShowForm(true); }}
-            onDelete={handleDeleteExpense} onMarkPaid={handleMarkExpensePaid} />
-        ))}
-      </PeriodSection>
+      {expenseByCategory.length > 0 && (
+        <div className="card p-5 animate-on-mount">
+          <h3 className="font-display text-[var(--ink)] mb-2">Ausgaben nach Kategorie</h3>
+          <CategoryChart data={expenseByCategory} type="expense" />
+        </div>
+      )}
 
       <Modal isOpen={showForm}
-        onClose={() => { setShowForm(false); setEditing(undefined); }}
-        title={editing ? 'Transaktion bearbeiten' : 'Neue Ausgabe'}>
-        <TransactionForm transaction={editing}
-          onSuccess={() => { setShowForm(false); setEditing(undefined); load(); }}
-          onCancel={() => { setShowForm(false); setEditing(undefined); }} />
+        onClose={() => setShowForm(false)}
+        title="Neue Ausgabe">
+        <TransactionForm
+          onSuccess={() => { setShowForm(false); load(); }}
+          onCancel={() => setShowForm(false)} />
       </Modal>
     </div>
   );
+}
+
+function toIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Nächstes Vorkommen eines Tag-im-Monat (Fixkosten/Rückzahlungen `due_day`) ab heute,
+ *  für die "bald fällig"-Prüfung – auf Monatslänge geclampt. */
+function nextDueDateForDay(day: number): string {
+  const now = new Date();
+  const clampedThisMonth = Math.min(day, new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate());
+  let candidate = new Date(now.getFullYear(), now.getMonth(), clampedThisMonth);
+  if (candidate < new Date(now.toDateString())) {
+    const clampedNextMonth = Math.min(day, new Date(now.getFullYear(), now.getMonth() + 2, 0).getDate());
+    candidate = new Date(now.getFullYear(), now.getMonth() + 1, clampedNextMonth);
+  }
+  return toIsoDate(candidate);
 }
