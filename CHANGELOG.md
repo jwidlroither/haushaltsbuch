@@ -5,7 +5,27 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
 
 ---
 
-## [1.10.1] – 2026-11 (aktuell)
+## [1.10.2] – 2026-11 (aktuell)
+
+### Behoben
+- `node-postgres` gab NUMERIC/DECIMAL-Spalten (Geldbeträge) standardmäßig als
+  String statt als Zahl zurück. Dadurch rechnete z.B. die Monatssumme auf der
+  Abos-Seite per String-Konkatenation statt Addition und zeigte am Ende
+  `€ NaN`. Betraf latent auch die Fixkosten-Summe. Jetzt global als Zahl
+  geparst (`backend/src/config/database.ts`) – kein Datenbank-Migrationsschritt
+  nötig, nur ein Backend-Rebuild/Redeploy.
+
+### Neu
+- Abos können jetzt direkt auf der Abos-Seite über eine
+  „Dieser Zeitraum"-Checkliste abgehakt werden (wie bei Fixkosten/
+  Rückzahlungen) – bis dahin gelten sie als ausstehend, danach als bezahlt
+  und erscheinen in Transaktionen/Export. Die Fixkosten-Seite zeigt in ihrer
+  eigenen Checkliste nur noch echte Fixkosten, keine Abos mehr (Doppelanzeige
+  vermieden).
+
+---
+
+## [1.10.1] – 2026-11
 
 ### Behoben
 - Migration 015: Fixkosten-/Rückzahlungs-/Abo-Posten, die schon **vor** der

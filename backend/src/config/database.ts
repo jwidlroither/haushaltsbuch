@@ -1,6 +1,14 @@
-import { Pool } from 'pg';
+import { Pool, types } from 'pg';
 import { config } from './index';
 import { logger } from '../utils/logger';
+
+// node-postgres gibt NUMERIC/DECIMAL (OID 1700) standardmäßig als STRING zurück,
+// nicht als Zahl (verhindert stille Präzisionsverluste bei sehr großen Werten,
+// ist für Geldbeträge in diesem Projekt aber nie relevant). Ohne das hier ergeben
+// z.B. `amount`-Summen in reduce((a,x) => a + x.amount, 0) stille String-
+// Konkatenation statt Addition und am Ende NaN in der UI. Global einmal als
+// Zahl parsen, statt in jedem Controller einzeln daran zu denken.
+types.setTypeParser(types.builtins.NUMERIC, (val: string) => parseFloat(val));
 
 export const pool = new Pool({
   host:     config.db.host,

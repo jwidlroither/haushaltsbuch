@@ -1,11 +1,12 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { subscriptionsApi, fixedCostsApi } from '../services/api';
-import type { Subscription, CreateSubscriptionDto, SubscriptionInterval, SubscriptionCategory } from '../types';
+import { subscriptionsApi, fixedCostsApi, periodsApi, periodItemsApi } from '../services/api';
+import type { Subscription, CreateSubscriptionDto, SubscriptionInterval, SubscriptionCategory, PeriodItem } from '../types';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate, today } from '../utils/format';
 import Modal from '../components/ui/Modal';
+import PeriodItemRow from '../components/period/PeriodItemRow';
 
 const INTERVAL_LABEL: Record<SubscriptionInterval, string> = {
   monthly: 'Monatlich', quarterly: 'Vierteljährlich', yearly: 'Jährlich', irregular: 'Unregelmäßig',
@@ -68,11 +69,33 @@ export default function AbosPage() {
   const monthlySum = useMemo(() => active.reduce((a, s) => a + monthlyEquivalent(s), 0), [active]);
   const upcomingCount = active.filter(s => s.next_due_date && daysUntil(s.next_due_date) >= 0 && daysUntil(s.next_due_date) <= 7).length;
 
+  // Dieser Zeitraum – Abos gelten als ausstehend, bis man sie hier abhakt (dann bezahlt).
+  const [periodItems, setPeriodItems] = useState<PeriodItem[]>([]);
+  const loadPeriod = useCallback(async () => {
+    try {
+      const res = await periodsApi.current();
+      setPeriodItems(res.data.fixedCosts.items.filter(i => i.source_type === 'subscription'));
+    } catch { /* Übersicht zeigt den Fehler bereits an – hier nur best-effort */ }
+  }, []);
+  useEffect(() => { loadPeriod(); }, [loadPeriod]);
+  // Erledigte Posten (abgehakt UND nichts mehr offen) ausblenden – declutter.
+  const openPeriodItems = periodItems.filter(i => !(i.paid && i.planned_amount - (i.paid_amount ?? i.planned_amount) <= 0.004));
+
+  const handleTogglePaid = async (item: PeriodItem) => {
+    try { await periodItemsApi.update(item.id, { paid: !item.paid }); loadPeriod(); queryClient.invalidateQueries({ queryKey: ['subscriptions'] }); }
+    catch { toast.error('Aktion fehlgeschlagen.'); }
+  };
+  const handleChangeAmount = async (item: PeriodItem, amount: number) => {
+    try { await periodItemsApi.update(item.id, { planned_amount: amount }); toast.success('Betrag angepasst.'); loadPeriod(); }
+    catch { toast.error('Speichern fehlgeschlagen.'); }
+  };
+
   const saveMutation = useMutation({
     mutationFn: (payload: CreateSubscriptionDto) =>
       editing ? subscriptionsApi.update(editing.id, payload) : subscriptionsApi.create(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
+      loadPeriod();
       toast.success(editing ? 'Gespeichert.' : 'Angelegt.');
       setShowForm(false); setEditing(null);
     },
@@ -89,6 +112,7 @@ export default function AbosPage() {
     mutationFn: ({ id, amount }: { id: string; amount: number }) => subscriptionsApi.addToCurrentPeriod(id, amount),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
+      loadPeriod();
       toast.success('Im aktuellen Zeitraum als bezahlt erfasst.');
       setLoadingId(null); setLoadingAmountRaw('');
     },
@@ -133,6 +157,17 @@ export default function AbosPage() {
         </div>
         <button onClick={openNew} className="btn-primary">+ Abo</button>
       </div>
+
+      {openPeriodItems.length > 0 && (
+        <div className="card divide-y divide-[var(--border)] animate-on-mount">
+          <div className="px-5 py-3 text-xs font-semibold uppercase tracking-widest text-[var(--ink-faint)]">
+            Dieser Zeitraum
+          </div>
+          {openPeriodItems.map(item => (
+            <PeriodItemRow key={item.id} item={item} onTogglePaid={handleTogglePaid} onChangeAmount={handleChangeAmount} />
+          ))}
+        </div>
+      )}
 
       {legacyAboFixedCost && (
         <div className="card p-4 border-2 border-[var(--warning)] bg-[var(--surface-overlay)] animate-on-mount">
