@@ -10,7 +10,6 @@ import AuthCallbackPage from './pages/AuthCallbackPage';
 import UebersichtPage from './pages/UebersichtPage';
 import TransactionsPage from './pages/TransactionsPage';
 import CategoriesPage from './pages/CategoriesPage';
-import RecurringPage from './pages/RecurringPage';
 import FixkostenPage from './pages/FixkostenPage';
 import AbosPage from './pages/AbosPage';
 import RueckzahlungenPage from './pages/RueckzahlungenPage';
@@ -59,7 +58,6 @@ export default function App() {
                   <Route path="abos"            element={<AbosPage />} />
                   <Route path="rueckzahlungen"  element={<RueckzahlungenPage />} />
                   <Route path="verlauf"         element={<VerlaufPage />} />
-                  <Route path="recurring"     element={<RecurringPage />} />
                   <Route path="goals"         element={<GoalsPage />} />
                   <Route path="categories"    element={<CategoriesPage />} />
                   <Route path="einstellungen" element={<EinstellungenPage />} />

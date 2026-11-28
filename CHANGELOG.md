@@ -5,7 +5,30 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
 
 ---
 
-## [1.8.0] – 2026-11 (aktuell)
+## [1.9.0] – 2026-11 (aktuell)
+
+### Neu
+- **Übersicht überarbeitet:** Listen weg vom Dashboard – stattdessen kompakte
+  Stat-Kacheln (Fixkosten/Rückzahlungen/Ausgaben, je mit Fortschrittsbalken,
+  verlinkt zur Detailseite), ein "bald fällig"-Hinweis (Anzahl statt Liste)
+  und ein Kategorie-Donut-Chart für die Ausgaben des Zeitraums
+- **Fixkosten bekommen ein Intervall** (monatlich/vierteljährlich/jährlich)
+  wie die Abos – übernimmt die Funktion der bisherigen "Wiederkehrend"-Seite,
+  die komplett entfällt (inkl. ihrem automatischen Hintergrund-Job)
+- Fixkosten- und Rückzahlungen-Seite bekommen je einen "Dieser Zeitraum"-
+  Block zum Abhaken (vorher nur auf der Übersicht) – Posten, die abgehakt
+  sind und nichts mehr offen haben, verschwinden automatisch aus der Liste
+
+### Entfernt
+- "Wiederkehrend"-Seite, zugehörige API-Routen und der stündliche
+  Materialisierungs-Job. Verbleibende aktive monatliche/vierteljährliche/
+  jährliche Ausgaben wurden automatisch zu Fixkosten migriert (Migration 013).
+  Wöchentliche oder Einnahmen-Recurring (falls vorhanden) wurden bewusst
+  nicht automatisch migriert und werden ab sofort nicht mehr materialisiert.
+
+---
+
+## [1.8.0] – 2026-11
 
 ### Neu
 - **Abos-Seite** (`/abos`): Streaming/Software/Wertkarten/Sonstiges, Monats- und

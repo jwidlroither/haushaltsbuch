@@ -144,30 +144,6 @@ export interface CreateCategoryDto {
   type: 'income' | 'expense' | 'both';
 }
 
-export type RecurringInterval = 'monthly' | 'weekly' | 'yearly' | 'quarterly';
-
-export interface RecurringTransaction {
-  id: string; user_id: string; category_id: string | null;
-  type: 'income' | 'expense'; amount: number; description: string | null;
-  interval: RecurringInterval; day_of_month: number | null;
-  start_date: string; end_date: string | null; is_active: boolean;
-  last_created: string | null;
-  category_name?: string; category_icon?: string; category_color?: string;
-  created_at: string;
-}
-
-export interface UpcomingPreviewItem {
-  date: string; type: 'income' | 'expense'; amount: number;
-  description: string | null; category_name: string | null;
-  category_icon: string | null; category_color: string | null;
-}
-
-export interface CreateRecurringDto {
-  type: 'income' | 'expense'; amount: number; description?: string;
-  category_id?: string | null; interval: RecurringInterval;
-  day_of_month?: number | null; start_date: string; end_date?: string | null;
-}
-
 export interface SavingsGoal {
   id: string; user_id: string; name: string; icon: string; color: string;
   target_amount: number; current_amount: number;
@@ -193,14 +169,18 @@ export type SparklineRange = '7d' | 'month' | 'year' | 'all';
 
 // ── Monats-Plan (Umbau: Zeitraum = Zahltag bis Zahltag) ─────────
 
+export type FixedCostInterval = 'monthly' | 'quarterly' | 'yearly';
+
 export interface FixedCost {
   id: string; user_id: string; name: string; amount: number;
-  due_day: number | null; active: boolean; note: string | null;
+  due_day: number | null; interval: FixedCostInterval; next_due_date: string | null;
+  active: boolean; note: string | null;
   created_at: string; updated_at: string;
 }
 
 export interface CreateFixedCostDto {
   name: string; amount: number; due_day?: number | null;
+  interval?: FixedCostInterval; next_due_date?: string | null;
   active?: boolean; note?: string | null;
 }
 
