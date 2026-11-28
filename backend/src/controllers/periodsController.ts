@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { resolvePeriod, previousPeriod, type Period } from '../utils/period';
-import { getUserPayday, adjustDebtRemaining, materializeSubscriptions } from '../services/periodItems';
+import { getUserPayday, adjustDebtRemaining, materializeFixedCosts, materializeSubscriptions } from '../services/periodItems';
 
 interface PeriodItemRow {
   id: string;
@@ -33,12 +33,7 @@ function sumSection(items: PeriodItemRow[]) {
  *  period_items für den gegebenen Zeitraum an (idempotent dank UNIQUE-Constraint
  *  + DO NOTHING). */
 async function materializePeriod(userId: string, payday: number | null, period: Period): Promise<void> {
-  await query(
-    `INSERT INTO period_items (user_id, period_start, source_type, source_id, planned_amount)
-     SELECT $1, $2, 'fixed', id, amount FROM fixed_costs WHERE user_id=$1 AND active=TRUE
-     ON CONFLICT (user_id, period_start, source_type, source_id) DO NOTHING`,
-    [userId, period.start]
-  );
+  await materializeFixedCosts(userId, payday, period);
   await query(
     `INSERT INTO period_items (user_id, period_start, source_type, source_id, planned_amount)
      SELECT $1, $2, 'debt', id, COALESCE(monthly_rate, 0) FROM debts WHERE user_id=$1 AND active=TRUE

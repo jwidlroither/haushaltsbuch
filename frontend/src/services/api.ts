@@ -91,21 +91,6 @@ export const budgetApi = {
 
 export default api;
 
-export const recurringApi = {
-  list:        () => api.get<ApiResponse<import('../types').RecurringTransaction[]>>('/recurring'),
-  create:      (d: import('../types').CreateRecurringDto) =>
-    api.post<ApiResponse<import('../types').RecurringTransaction>>('/recurring', d),
-  update:      (id: string, d: Partial<import('../types').CreateRecurringDto>) =>
-    api.put<ApiResponse<import('../types').RecurringTransaction>>(`/recurring/${id}`, d),
-  delete:      (id: string) => api.delete(`/recurring/${id}`),
-  toggle:      (id: string) =>
-    api.patch<ApiResponse<import('../types').RecurringTransaction>>(`/recurring/${id}/toggle`),
-  materialize: (month: number, year: number) =>
-    api.get<{ created: number; month: number; year: number }>('/recurring/materialize', { params: { month, year } }),
-  preview:     (months = 3) =>
-    api.get<ApiResponse<import('../types').UpcomingPreviewItem[]>>('/recurring/preview', { params: { months } }),
-};
-
 export const goalsApi = {
   list:    () => api.get<ApiResponse<import('../types').SavingsGoal[]>>('/goals'),
   create:  (d: import('../types').CreateGoalDto) =>

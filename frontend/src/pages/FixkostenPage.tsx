@@ -1,13 +1,19 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { fixedCostsApi } from '../services/api';
-import type { FixedCost, CreateFixedCostDto } from '../types';
+import { fixedCostsApi, periodsApi, periodItemsApi } from '../services/api';
+import type { FixedCost, CreateFixedCostDto, FixedCostInterval, PeriodItem } from '../types';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, formatDate, today } from '../utils/format';
 import Modal from '../components/ui/Modal';
+import PeriodItemRow from '../components/period/PeriodItemRow';
 
-const defaultForm: CreateFixedCostDto = { name: '', amount: 0, due_day: null, active: true, note: '' };
+const INTERVAL_LABEL: Record<FixedCostInterval, string> = {
+  monthly: 'Monatlich', quarterly: 'Vierteljährlich', yearly: 'Jährlich',
+};
+
+const defaultForm: CreateFixedCostDto = {
+  name: '', amount: 0, due_day: null, interval: 'monthly', next_due_date: null, active: true, note: '',
+};
 
 function parseAmt(s: string): number {
   return parseFloat(s.replace(',', '.')) || 0;
@@ -30,11 +36,33 @@ export default function FixkostenPage() {
   const inactive = items.filter(i => !i.active);
   const totalActive = active.reduce((a, i) => a + i.amount, 0);
 
+  // Dieser Zeitraum – zum Abhaken, wie auf der Übersicht.
+  const [periodItems, setPeriodItems] = useState<PeriodItem[]>([]);
+  const loadPeriod = useCallback(async () => {
+    try {
+      const res = await periodsApi.current();
+      setPeriodItems(res.data.fixedCosts.items.filter(i => i.source_type === 'fixed'));
+    } catch { /* Übersicht zeigt den Fehler bereits an – hier nur best-effort */ }
+  }, []);
+  useEffect(() => { loadPeriod(); }, [loadPeriod]);
+  // Erledigte Posten (abgehakt UND nichts mehr offen) ausblenden – declutter.
+  const openPeriodItems = periodItems.filter(i => !(i.paid && i.planned_amount - (i.paid_amount ?? i.planned_amount) <= 0.004));
+
+  const handleTogglePaid = async (item: PeriodItem) => {
+    try { await periodItemsApi.update(item.id, { paid: !item.paid }); loadPeriod(); }
+    catch { toast.error('Aktion fehlgeschlagen.'); }
+  };
+  const handleChangeAmount = async (item: PeriodItem, amount: number) => {
+    try { await periodItemsApi.update(item.id, { planned_amount: amount }); toast.success('Betrag angepasst.'); loadPeriod(); }
+    catch { toast.error('Speichern fehlgeschlagen.'); }
+  };
+
   const saveMutation = useMutation({
     mutationFn: (payload: CreateFixedCostDto) =>
       editing ? fixedCostsApi.update(editing.id, payload) : fixedCostsApi.create(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fixed-costs'] });
+      loadPeriod();
       toast.success(editing ? 'Gespeichert.' : 'Angelegt.');
       setShowForm(false); setEditing(null);
     },
@@ -56,7 +84,10 @@ export default function FixkostenPage() {
   const openNew = () => { setEditing(null); setForm(defaultForm); setAmountRaw(''); setShowForm(true); };
   const openEdit = (fc: FixedCost) => {
     setEditing(fc);
-    setForm({ name: fc.name, amount: fc.amount, due_day: fc.due_day, active: fc.active, note: fc.note });
+    setForm({
+      name: fc.name, amount: fc.amount, due_day: fc.due_day,
+      interval: fc.interval, next_due_date: fc.next_due_date, active: fc.active, note: fc.note,
+    });
     setAmountRaw(String(fc.amount).replace('.', ','));
     setShowForm(true);
   };
@@ -80,11 +111,22 @@ export default function FixkostenPage() {
         <div>
           <h1 className="font-display text-3xl text-[var(--ink)]">Fixkosten</h1>
           <p className="text-sm text-[var(--ink-faint)] mt-0.5">
-            {active.length} aktiv · {formatCurrency(totalActive)} pro Zeitraum
+            {active.length} aktiv · {formatCurrency(totalActive)} pro Zeitraum (monatliche Posten)
           </p>
         </div>
         <button onClick={openNew} className="btn-primary">+ Fixkosten</button>
       </div>
+
+      {openPeriodItems.length > 0 && (
+        <div className="card divide-y divide-[var(--border)] animate-on-mount">
+          <div className="px-5 py-3 text-xs font-semibold uppercase tracking-widest text-[var(--ink-faint)]">
+            Dieser Zeitraum
+          </div>
+          {openPeriodItems.map(item => (
+            <PeriodItemRow key={item.id} item={item} onTogglePaid={handleTogglePaid} onChangeAmount={handleChangeAmount} />
+          ))}
+        </div>
+      )}
 
       <div className="card divide-y divide-[var(--border)] animate-on-mount">
         {isLoading ? (
@@ -97,7 +139,11 @@ export default function FixkostenPage() {
           <div key={fc.id} className="flex items-center gap-3 px-5 py-3.5">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-[var(--ink)] truncate">{fc.name}</div>
-              {fc.due_day && <div className="text-xs text-[var(--ink-faint)]">fällig am {fc.due_day}.</div>}
+              <div className="text-xs text-[var(--ink-faint)]">
+                {INTERVAL_LABEL[fc.interval]}
+                {fc.interval === 'monthly' && fc.due_day && <> · fällig am {fc.due_day}.</>}
+                {fc.interval !== 'monthly' && fc.next_due_date && <> · nächste Abbuchung {formatDate(fc.next_due_date)}</>}
+              </div>
             </div>
             <div className="font-mono text-sm text-[var(--ink)]">{formatCurrency(fc.amount)}</div>
             <div className="flex items-center gap-1 shrink-0">
@@ -127,12 +173,6 @@ export default function FixkostenPage() {
         </div>
       )}
 
-      <p className="text-xs text-[var(--ink-faint)] text-center">
-        Jährliche, vierteljährliche oder wöchentliche Buchungen passen nicht in dieses
-        „fester Betrag pro Zeitraum"-Modell – die verwaltest du weiterhin unter{' '}
-        <Link to="/recurring" className="text-[var(--accent)] hover:underline">Wiederkehrend</Link>.
-      </p>
-
       <Modal isOpen={showForm} onClose={() => setShowForm(false)} title={editing ? 'Fixkosten bearbeiten' : 'Neue Fixkosten'}>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -142,7 +182,7 @@ export default function FixkostenPage() {
               className="input" placeholder="z.B. Autoversicherung" />
           </div>
           <div>
-            <label className="label">Betrag pro Zeitraum (€)</label>
+            <label className="label">Betrag (€)</label>
             <div className="relative">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--ink-faint)] font-mono">€</span>
               <input type="text" inputMode="decimal" required value={amountRaw}
@@ -151,11 +191,38 @@ export default function FixkostenPage() {
             </div>
           </div>
           <div>
-            <label className="label">Fälligkeitstag (optional)</label>
-            <input type="number" min={1} max={31} value={form.due_day ?? ''}
-              onChange={e => setForm(f => ({ ...f, due_day: e.target.value ? Number(e.target.value) : null }))}
-              className="input w-24" placeholder="—" />
+            <label className="label">Intervall</label>
+            <div className="grid grid-cols-3 gap-2">
+              {(Object.keys(INTERVAL_LABEL) as FixedCostInterval[]).map(iv => (
+                <button key={iv} type="button" onClick={() => setForm(f => ({ ...f, interval: iv }))}
+                  className={`py-2 px-3 rounded-[var(--radius-sm)] text-sm transition-all text-left border
+                    ${form.interval === iv
+                      ? 'bg-[var(--accent-muted)] text-[var(--accent)] border-[var(--accent)]'
+                      : 'bg-[var(--surface-overlay)] text-[var(--ink-muted)] border-transparent hover:text-[var(--ink)]'}`}>
+                  {INTERVAL_LABEL[iv]}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-[var(--ink-faint)] mt-1.5">
+              Monatlich wird in jedem Zeitraum übernommen; vierteljährlich/jährlich nur im Zeitraum der
+              nächsten Abbuchung.
+            </p>
           </div>
+          {form.interval === 'monthly' ? (
+            <div>
+              <label className="label">Fälligkeitstag (optional)</label>
+              <input type="number" min={1} max={31} value={form.due_day ?? ''}
+                onChange={e => setForm(f => ({ ...f, due_day: e.target.value ? Number(e.target.value) : null }))}
+                className="input w-24" placeholder="—" />
+            </div>
+          ) : (
+            <div>
+              <label className="label">Nächste Abbuchung</label>
+              <input type="date" value={form.next_due_date ?? ''} min={today()}
+                onChange={e => setForm(f => ({ ...f, next_due_date: e.target.value || null }))}
+                className="input" />
+            </div>
+          )}
           <div>
             <label className="label">Notiz (optional)</label>
             <input type="text" value={form.note ?? ''}

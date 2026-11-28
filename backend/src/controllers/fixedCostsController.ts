@@ -4,11 +4,13 @@ import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 
 const FixedCostSchema = z.object({
-  name:    z.string().trim().min(1).max(200),
-  amount:  z.number().positive(),
-  due_day: z.number().int().min(1).max(31).nullable().optional(),
-  active:  z.boolean().optional().default(true),
-  note:    z.string().trim().max(1000).nullable().optional(),
+  name:          z.string().trim().min(1).max(200),
+  amount:        z.number().positive(),
+  due_day:       z.number().int().min(1).max(31).nullable().optional(),
+  interval:      z.enum(['monthly', 'quarterly', 'yearly']).optional().default('monthly'),
+  next_due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  active:        z.boolean().optional().default(true),
+  note:          z.string().trim().max(1000).nullable().optional(),
 });
 
 export async function getFixedCosts(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -25,9 +27,9 @@ export async function createFixedCost(req: Request, res: Response, next: NextFun
   try {
     const d = FixedCostSchema.parse(req.body);
     const rows = await query(
-      `INSERT INTO fixed_costs (user_id, name, amount, due_day, active, note)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [req.user!.userId, d.name, d.amount, d.due_day ?? null, d.active, d.note ?? null]
+      `INSERT INTO fixed_costs (user_id, name, amount, due_day, interval, next_due_date, active, note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [req.user!.userId, d.name, d.amount, d.due_day ?? null, d.interval, d.next_due_date ?? null, d.active, d.note ?? null]
     );
     res.status(201).json({ data: rows[0] });
   } catch (err) { next(err); }

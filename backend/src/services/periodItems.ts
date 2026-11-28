@@ -67,7 +67,7 @@ export async function addPeriodPayment(
   }
 }
 
-type SubscriptionInterval = 'monthly' | 'quarterly' | 'yearly' | 'irregular';
+type IntervalValue = 'monthly' | 'quarterly' | 'yearly' | 'irregular';
 
 function toDateString(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -83,39 +83,51 @@ function advanceDueDate(date: Date, interval: 'monthly' | 'quarterly' | 'yearly'
 }
 
 /**
- * Übernimmt fällige Abos in den Zeitraum: monatliche immer, quartals-/jährliche nur
- * wenn ihr `next_due_date` in den Zeitraum fällt. 'irregular' (z.B. Wertkarten mit
- * unvorhersehbarem Timing) wird nie automatisch übernommen – siehe addPeriodPayment
- * für die manuelle Variante ("jetzt aufnehmen").
+ * Übernimmt fällige Einträge einer Intervall-Quelle (Fixkosten oder Abos) in den
+ * Zeitraum: monatliche immer, quartals-/jährliche nur wenn ihr `next_due_date`
+ * in den Zeitraum fällt. 'irregular' (nur bei Abos möglich, z.B. Wertkarten mit
+ * unvorhersehbarem Timing) wird nie automatisch übernommen – siehe
+ * addPeriodPayment für die manuelle Variante ("jetzt aufnehmen").
  *
  * Nach dem (erstmaligen) Anlegen des period_items für diesen Zeitraum wird
  * `next_due_date` weitergesetzt, damit künftige Zeiträume die nächste Fälligkeit
- * kennen – ohne diesen Schritt würde ein quartals-/jährliches Abo nie wieder
+ * kennen – ohne diesen Schritt würde ein quartals-/jährlicher Eintrag nie wieder
  * matchen, weil sein next_due_date für immer in der Vergangenheit bliebe.
  */
-export async function materializeSubscriptions(userId: string, payday: number | null, period: Period): Promise<void> {
-  const due = await query<{ id: string; amount: string; interval: SubscriptionInterval; next_due_date: string | null }>(
-    `SELECT id, amount, interval, next_due_date FROM subscriptions
+async function materializeIntervalSource(
+  userId: string, payday: number | null, period: Period,
+  table: 'fixed_costs' | 'subscriptions', sourceType: 'fixed' | 'subscription'
+): Promise<void> {
+  const due = await query<{ id: string; amount: string; interval: IntervalValue; next_due_date: string | null }>(
+    `SELECT id, amount, interval, next_due_date FROM ${table}
      WHERE user_id=$1 AND active=TRUE AND interval != 'irregular'
        AND (interval = 'monthly' OR (next_due_date IS NOT NULL AND next_due_date BETWEEN $2 AND $3))`,
     [userId, period.start, period.end]
   );
 
-  for (const sub of due) {
+  for (const row of due) {
     const inserted = await query<{ id: string }>(
       `INSERT INTO period_items (user_id, period_start, source_type, source_id, planned_amount)
-       VALUES ($1,$2,'subscription',$3,$4)
+       VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (user_id, period_start, source_type, source_id) DO NOTHING
        RETURNING id`,
-      [userId, period.start, sub.id, sub.amount]
+      [userId, period.start, sourceType, row.id, row.amount]
     );
     if (!inserted.length) continue; // für diesen Zeitraum schon materialisiert
 
     // 'irregular' ist durch das WHERE oben bereits ausgeschlossen, bleibt TS aber
     // über den SELECT-Typ als Möglichkeit erhalten.
-    const nextDueDate = sub.interval === 'monthly'
+    const nextDueDate = row.interval === 'monthly'
       ? nextPeriod(payday, period).start // informativ: Beginn des nächsten Zeitraums
-      : toDateString(advanceDueDate(new Date(`${sub.next_due_date}T00:00:00Z`), sub.interval as 'quarterly' | 'yearly'));
-    await query('UPDATE subscriptions SET next_due_date=$2 WHERE id=$1', [sub.id, nextDueDate]);
+      : toDateString(advanceDueDate(new Date(`${row.next_due_date}T00:00:00Z`), row.interval as 'quarterly' | 'yearly'));
+    await query(`UPDATE ${table} SET next_due_date=$2 WHERE id=$1`, [row.id, nextDueDate]);
   }
+}
+
+export function materializeFixedCosts(userId: string, payday: number | null, period: Period): Promise<void> {
+  return materializeIntervalSource(userId, payday, period, 'fixed_costs', 'fixed');
+}
+
+export function materializeSubscriptions(userId: string, payday: number | null, period: Period): Promise<void> {
+  return materializeIntervalSource(userId, payday, period, 'subscriptions', 'subscription');
 }

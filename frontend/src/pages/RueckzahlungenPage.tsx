@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { debtsApi } from '../services/api';
-import type { Debt, CreateDebtDto, CreditorType } from '../types';
+import { debtsApi, periodsApi, periodItemsApi } from '../services/api';
+import type { Debt, CreateDebtDto, CreditorType, PeriodItem } from '../types';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate } from '../utils/format';
 import Modal from '../components/ui/Modal';
+import PeriodItemRow from '../components/period/PeriodItemRow';
 
 const CREDITOR_GROUPS: { key: CreditorType; label: string }[] = [
   { key: 'privat',    label: 'Privat' },
@@ -39,6 +40,27 @@ export default function RueckzahlungenPage() {
   });
   const debts = (data ?? []).filter(d => d.active);
   const totalRemaining = debts.reduce((a, d) => a + (d.remaining_amount ?? 0), 0);
+
+  // Dieser Zeitraum – zum Abhaken, wie auf der Übersicht.
+  const [periodItems, setPeriodItems] = useState<PeriodItem[]>([]);
+  const loadPeriod = useCallback(async () => {
+    try {
+      const res = await periodsApi.current();
+      setPeriodItems(res.data.debts.items);
+    } catch { /* Übersicht zeigt den Fehler bereits an – hier nur best-effort */ }
+  }, []);
+  useEffect(() => { loadPeriod(); }, [loadPeriod]);
+  // Erledigte Posten (abgehakt UND nichts mehr offen) ausblenden – declutter.
+  const openPeriodItems = periodItems.filter(i => !(i.paid && i.planned_amount - (i.paid_amount ?? i.planned_amount) <= 0.004));
+
+  const handleTogglePaid = async (item: PeriodItem) => {
+    try { await periodItemsApi.update(item.id, { paid: !item.paid }); loadPeriod(); queryClient.invalidateQueries({ queryKey: ['debts'] }); }
+    catch { toast.error('Aktion fehlgeschlagen.'); }
+  };
+  const handleChangeAmount = async (item: PeriodItem, amount: number) => {
+    try { await periodItemsApi.update(item.id, { planned_amount: amount }); toast.success('Betrag angepasst.'); loadPeriod(); }
+    catch { toast.error('Speichern fehlgeschlagen.'); }
+  };
 
   const saveMutation = useMutation({
     mutationFn: (payload: CreateDebtDto) => editing ? debtsApi.update(editing.id, payload) : debtsApi.create(payload),
@@ -106,6 +128,17 @@ export default function RueckzahlungenPage() {
         </div>
         <button onClick={openNew} className="btn-primary">+ Rückzahlung</button>
       </div>
+
+      {openPeriodItems.length > 0 && (
+        <div className="card divide-y divide-[var(--border)] animate-on-mount">
+          <div className="px-5 py-3 text-xs font-semibold uppercase tracking-widest text-[var(--ink-faint)]">
+            Dieser Zeitraum
+          </div>
+          {openPeriodItems.map(item => (
+            <PeriodItemRow key={item.id} item={item} onTogglePaid={handleTogglePaid} onChangeAmount={handleChangeAmount} />
+          ))}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="card px-5 py-6 text-center text-sm text-[var(--ink-faint)]">Lädt…</div>

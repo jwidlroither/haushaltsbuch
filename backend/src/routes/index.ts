@@ -3,7 +3,6 @@ import { initiateLogin, handleCallback, logout, getMe, updateMe } from '../contr
 import { getTransactions, createTransaction, updateTransaction, deleteTransaction, deleteMonth, getSummary, markAsPaid, getSparkline } from '../controllers/transactionsController';
 import { getCategories, createCategory, updateCategory, deleteCategory } from '../controllers/categoriesController';
 import { getBudgets, upsertBudget, deleteBudget, getBudgetOverview } from '../controllers/budgetController';
-import { getRecurring, createRecurring, updateRecurring, deleteRecurring, toggleRecurring, triggerMaterialize, getUpcomingPreview } from '../controllers/recurringController';
 import { authenticate } from '../middleware/auth';
 import { swaggerSpec } from '../config/swagger';
 import { getGoals, createGoal, updateGoal, deleteGoal, depositToGoal } from '../controllers/goalsController';
@@ -43,14 +42,6 @@ router.get('/budgets/overview',  authenticate, getBudgetOverview);
 router.get('/budgets',           authenticate, getBudgets);
 router.post('/budgets',          authenticate, upsertBudget);
 router.delete('/budgets/:id',    authenticate, deleteBudget);
-
-router.get('/recurring/preview',          authenticate, getUpcomingPreview);
-router.get('/recurring/materialize',      authenticate, triggerMaterialize);
-router.get('/recurring',                  authenticate, getRecurring);
-router.post('/recurring',                 authenticate, createRecurring);
-router.patch('/recurring/:id/toggle',     authenticate, toggleRecurring);
-router.put('/recurring/:id',              authenticate, updateRecurring);
-router.delete('/recurring/:id',           authenticate, deleteRecurring);
 
 router.get('/goals',                authenticate, getGoals);
 router.post('/goals',               authenticate, createGoal);
