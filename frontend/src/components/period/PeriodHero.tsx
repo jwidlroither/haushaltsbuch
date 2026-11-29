@@ -43,7 +43,7 @@ export default function PeriodHero({ overview }: Props) {
           <div className={`font-mono text-5xl font-bold tabular-nums mt-1 ${isOver ? 'text-[var(--danger)]' : 'text-[var(--ink)]'}`}>
             {isOver ? '-' : ''}{formatCurrency(Math.abs(available))}
           </div>
-          <p className={`text-sm font-mono mt-1 ${isOver ? 'text-[var(--danger)]' : 'text-[var(--ink-muted)]'}`}>
+          <p className={`text-2xl font-mono font-semibold mt-1 ${isOver ? 'text-[var(--danger)]' : 'text-[var(--ink-muted)]'}`}>
             {availablePerWeek < 0 ? '-' : ''}{formatCurrency(Math.abs(availablePerWeek))} / Woche
           </p>
         </div>
