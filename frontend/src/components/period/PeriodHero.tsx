@@ -1,3 +1,4 @@
+import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { PeriodOverview } from '../../types';
 import { formatCurrency, formatDate } from '../../utils/format';
 
@@ -19,6 +20,12 @@ export default function PeriodHero({ overview }: Props) {
   const base = income > 0 ? income : committed; // falls noch kein Einkommen erfasst ist
   const isOver = available < 0;
 
+  // Zeitraum ist meist kein Vielfaches von 7 Tagen (Monate), daher Wochen als
+  // Dezimalzahl – "pro Woche" ist nur eine grobe Orientierung zum Haushalten.
+  const periodDays = differenceInCalendarDays(parseISO(period.end), parseISO(period.start)) + 1;
+  const periodWeeks = periodDays / 7;
+  const availablePerWeek = periodWeeks > 0 ? available / periodWeeks : 0;
+
   const segments = SEGMENTS.map(s => ({
     ...s,
     amount: overview[s.key].planned,
@@ -36,6 +43,9 @@ export default function PeriodHero({ overview }: Props) {
           <div className={`font-mono text-5xl font-bold tabular-nums mt-1 ${isOver ? 'text-[var(--danger)]' : 'text-[var(--ink)]'}`}>
             {isOver ? '-' : ''}{formatCurrency(Math.abs(available))}
           </div>
+          <p className={`text-sm font-mono mt-1 ${isOver ? 'text-[var(--danger)]' : 'text-[var(--ink-muted)]'}`}>
+            {availablePerWeek < 0 ? '-' : ''}{formatCurrency(Math.abs(availablePerWeek))} / Woche
+          </p>
         </div>
         <div className="text-right text-xs text-[var(--ink-muted)] space-y-0.5">
           <div>Einkommen: <span className="font-mono text-[var(--ink)]">{formatCurrency(income)}</span></div>
