@@ -5,7 +5,16 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
 
 ---
 
-## [1.10.2] – 2026-11 (aktuell)
+## [1.11.0] – 2026-11 (aktuell)
+
+### Neu
+- Übersicht: unter "Frei verfügbar" zeigt eine zweite Zeile den Betrag pro
+  Woche (Zeitraum-Länge in Tagen / 7), als grobe Orientierung zum Haushalten
+  innerhalb des Zahltag-Zeitraums.
+
+---
+
+## [1.10.2] – 2026-11
 
 ### Behoben
 - Migration 016: `period_items.source_type` war `VARCHAR(10)`, aber
